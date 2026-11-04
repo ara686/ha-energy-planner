@@ -177,10 +177,10 @@ Nejužitečnější entity:
 | `sensor.energy_planner_charge_to_soc` | SoC potřebné pro plánované nabíjení ze sítě. |
 | `sensor.energy_planner_safe_discharge_soc` | Nejnižší SoC, které ještě zachová plán. |
 | `sensor.energy_planner_unused_surplus_today` | Odhad nevyužitého přebytku z FVE pro dnešek z pasivní predikce. |
-| `sensor.energy_planner_unused_surplus_tomorrow` | Rozdělitelný přebytek na zítřek. Hodnotu má jen při pokrytí celého místního dne i solárních vstupů. |
+| `sensor.energy_planner_unused_surplus_tomorrow` | Zítřejší přebytek FVE před přidělením bojleru a ostatním řízeným odběrům, z předpovědi bez těchto odběrů. Hodnotu má jen při pokrytí celého místního dne i solárních vstupů. |
 | `sensor.energy_planner_recommended_managed_energy_today` | Celková energie doporučená pro všechny řízené odběry ve zbývajících úplných slotech dneška. Aktuální požadavek EV a TUV se kombinuje se zbývajícím historickým odhadem generických odběrů po odečtení dnešní již spotřebované energie. Při neúplném pokrytí slotů nebo solárních dat je nedostupný. |
 | `sensor.energy_planner_recommended_managed_energy_tomorrow` | Celková energie doporučená pro všechny řízené odběry na zítřek. Atributy obsahují kompaktní alokace pro každý úplný budoucí místní den v horizontu. |
-| `sensor.energy_planner_unallocated_surplus_tomorrow` | Zítřejší přebytek zbývající po všech doporučeních. |
+| `sensor.energy_planner_unallocated_surplus_tomorrow` | Zítřejší přebytek FVE zbývající po naplánovaném ohřevu bojleru a všech ostatních řízených odběrech. |
 | `sensor.energy_planner_managed_<source>_suggested_today` | Energie doporučená dnes pro jeden řízený odběr. EV a TUV používají aktuální vstupy modelu, generické odběry zbývající část historického denního odhadu. Atribut `timeline` obsahuje pouze solární sloty skutečně přidělené danému zdroji. Typované alokace zveřejňují úplnost předpovědi a kompaktní podrobnosti konkrétního zdroje. |
 | `sensor.energy_planner_managed_<source>_suggested_tomorrow` | Doporučená energie pro jeden odběr. Atributy TUV obsahují plánovanou cílovou teplotu a solární timeline; atributy EV požadavek, nedostatek a jeho solární timeline. |
 | `sensor.energy_planner_managed_<source>_charging_mode` | Aktuální poradní EV akce, například `connect_vehicle`, `solar`, `home_battery`, `grid_low_tariff`, `shortfall` nebo `complete`. |
