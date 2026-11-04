@@ -429,11 +429,13 @@ def _publish_managed_results(
                 "warnings": allocation_warnings,
             }
         )
-        daily_surplus.append({"date": day.isoformat(), "unused_surplus_kwh": surplus})
+        daily_surplus.append(
+            {"date": day.isoformat(), "unused_surplus_kwh": available_surplus}
+        )
     result.plan["managed_allocation_by_day"] = payloads
     result.plan["unused_surplus_by_day"] = daily_surplus
     result.plan["unused_surplus_kwh_total"] = sum(
-        p["unused_surplus_kwh"] for p in joint.points
+        p["unused_surplus_kwh"] for p in joint_baseline.points
     )
     for day, suffix in (
         (now.date(), "today"),
@@ -449,11 +451,11 @@ def _publish_managed_results(
             allocation["recommended_kwh"] if allocation else None
         )
         result.plan[f"unused_surplus_{suffix}_kwh"] = (
-            allocation["unallocated_surplus_kwh"] if allocation else None
+            allocation["available_surplus_kwh"] if allocation else None
         )
         if suffix == "today":
             result.plan["unused_surplus_kwh"] = (
-                allocation["unallocated_surplus_kwh"] if allocation else None
+                allocation["available_surplus_kwh"] if allocation else None
             )
         else:
             result.plan["managed_expected_demand_tomorrow_kwh"] = (

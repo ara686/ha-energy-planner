@@ -2,6 +2,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import entity_registry as er
+from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.energy_planner.const import (
@@ -21,7 +23,10 @@ from custom_components.energy_planner.const import (
     MANAGED_LOAD_TYPE_GENERIC,
 )
 from custom_components.energy_planner.coordinator import build_planner_result
+from custom_components.energy_planner.joint_adapter import _publish_managed_results
 from custom_components.energy_planner.joint_options import normalize_joint_options
+from custom_components.energy_planner.joint_plan import JointResult
+from custom_components.energy_planner.models import PlannerResult
 
 from .conftest import options_data, options_flow_input, set_source_states
 
@@ -62,7 +67,7 @@ def test_joint_advisory_switches_forecasts_together(hass, config_entry):
     )
 
 
-def test_joint_advisory_keeps_base_and_managed_soc_curves_distinct(hass):
+async def test_joint_advisory_keeps_base_and_managed_soc_curves_distinct(hass):
     now = datetime(2026, 9, 14, tzinfo=UTC)
     set_source_states(hass)
     hass.states.async_set(
@@ -139,6 +144,96 @@ def test_joint_advisory_keeps_base_and_managed_soc_curves_distinct(hass):
     assert all(
         controlled["grid_import_kwh"] <= plain["grid_import_kwh"] + 1e-6
         for plain, controlled in zip(base, managed, strict=True)
+    )
+
+    tomorrow = (now + timedelta(days=1)).date().isoformat()
+    baseline_surplus = sum(
+        point["unused_surplus_kwh"]
+        for point in base
+        if point["start"].startswith(tomorrow)
+    )
+    remaining_surplus = sum(
+        point["unused_surplus_kwh"]
+        for point in managed
+        if point["start"].startswith(tomorrow)
+    )
+    assert baseline_surplus > remaining_surplus > 0
+    assert result.plan["unused_surplus_tomorrow_kwh"] == pytest.approx(baseline_surplus)
+    assert result.plan["unallocated_surplus_tomorrow_kwh"] == pytest.approx(
+        remaining_surplus
+    )
+    allocation = result.plan["surplus_allocation"]
+    assert allocation["available_surplus_kwh"] == pytest.approx(baseline_surplus)
+    assert allocation["unallocated_surplus_kwh"] == pytest.approx(remaining_surplus)
+    daily_surplus = next(
+        day for day in result.plan["unused_surplus_by_day"] if day["date"] == tomorrow
+    )
+    assert daily_surplus["unused_surplus_kwh"] == pytest.approx(baseline_surplus)
+    assert result.plan["unused_surplus_kwh_total"] == pytest.approx(
+        sum(point["unused_surplus_kwh"] for point in base)
+    )
+
+    entry.add_to_hass(hass)
+    assert await async_setup_component(hass, DOMAIN, {})
+    await hass.async_block_till_done()
+    entry.runtime_data.async_set_updated_data(result)
+    await hass.async_block_till_done()
+
+    registry = er.async_get(hass)
+    for key, expected in (
+        ("unused_surplus_tomorrow_kwh", baseline_surplus),
+        ("unallocated_surplus_tomorrow_kwh", remaining_surplus),
+    ):
+        entity_id = registry.async_get_entity_id(
+            "sensor", DOMAIN, f"{entry.entry_id}_{key}"
+        )
+        state = hass.states.get(entity_id)
+        assert state is not None
+        assert float(state.state) == pytest.approx(expected)
+        assert state.attributes["unit_of_measurement"] == "kWh"
+
+
+@pytest.mark.parametrize("remaining_surplus", [0.0, 0.18, 5.74])
+def test_advisory_unused_surplus_stays_before_allocation_for_each_day(
+    remaining_surplus,
+):
+    now = datetime(2026, 11, 4, tzinfo=UTC)
+    result = PlannerResult(state="ok", updated=now)
+
+    def ledger(surplus):
+        return JointResult(
+            summary={},
+            points=[
+                {
+                    "start": (now + timedelta(days=day)).isoformat(),
+                    "unused_surplus_kwh": surplus,
+                    "solar_kwh": 10,
+                    "home_kwh": 1,
+                    "consumption_kwh": 1 + 5.74 - surplus,
+                    "managed_by_source": {},
+                }
+                for day in range(2)
+            ],
+            nt_targets=[],
+            vehicles={},
+            water={},
+            warnings=[],
+        )
+
+    _publish_managed_results(
+        result, ledger(remaining_surplus), ledger(5.74), [], [], now
+    )
+
+    assert result.plan["unused_surplus_kwh"] == 5.74
+    assert result.plan["unused_surplus_tomorrow_kwh"] == 5.74
+    assert result.plan["unused_surplus_kwh_total"] == 11.48
+    assert result.plan["unused_surplus_by_day"] == [
+        {"date": "2026-11-04", "unused_surplus_kwh": 5.74},
+        {"date": "2026-11-05", "unused_surplus_kwh": 5.74},
+    ]
+    assert result.plan["unallocated_surplus_tomorrow_kwh"] == remaining_surplus
+    assert result.plan["surplus_allocation_today"]["unallocated_surplus_kwh"] == (
+        remaining_surplus
     )
 
 
