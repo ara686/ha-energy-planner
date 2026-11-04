@@ -180,10 +180,10 @@ Most useful entities:
 | `sensor.energy_planner_charge_to_soc` | SoC level needed for planned grid charging. |
 | `sensor.energy_planner_safe_discharge_soc` | Lowest SoC that should still preserve the plan. |
 | `sensor.energy_planner_unused_surplus_today` | Estimated unused PV surplus for today from the passive forecast. |
-| `sensor.energy_planner_unused_surplus_tomorrow` | Tomorrow's allocatable surplus. It has a value only when the complete local day and its solar input are covered. |
+| `sensor.energy_planner_unused_surplus_tomorrow` | Tomorrow's PV surplus before allocation to the water heater and other managed loads, from the forecast without those loads. It has a value only when the complete local day and its solar input are covered. |
 | `sensor.energy_planner_recommended_managed_energy_today` | Total energy recommended for all managed loads in the complete remaining slots today. Live EV and hot-water demand is combined with remaining history-based generic demand after subtracting energy already used today. It is unavailable when slot or solar coverage is incomplete. |
 | `sensor.energy_planner_recommended_managed_energy_tomorrow` | Total energy recommended for all managed loads tomorrow. Its attributes include compact allocations for every complete future local day in the horizon. |
-| `sensor.energy_planner_unallocated_surplus_tomorrow` | Complete tomorrow surplus remaining after all recommendations. |
+| `sensor.energy_planner_unallocated_surplus_tomorrow` | Tomorrow's PV surplus remaining after the planned water heating and all other managed loads. |
 | `sensor.energy_planner_managed_<source>_suggested_today` | Energy recommended today for one managed load. EV and hot-water loads use live model inputs; generic loads use their remaining history-based daily estimate. The `timeline` attribute contains only the solar slots actually allocated to that source. Typed allocations expose forecast completeness and compact per-source details. |
 | `sensor.energy_planner_managed_<source>_suggested_tomorrow` | Recommended energy for one managed load. Hot-water attributes include the planned target temperature and its solar timeline; EV attributes include battery/electrical demand, shortfall and its solar timeline. |
 | `sensor.energy_planner_managed_<source>_charging_mode` | Current advisory EV action such as `connect_vehicle`, `solar`, `home_battery`, `grid_low_tariff`, `shortfall` or `complete`. |
