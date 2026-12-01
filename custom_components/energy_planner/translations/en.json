@@ -517,11 +517,5 @@
       "name": "Export debug",
       "description": "Export the last planner debug payload."
     }
-  },
-  "issues": {
-    "joint_plan_incomplete": {
-      "title": "Joint plan has unverified inputs",
-      "description": "Review the configured limits and downloaded planner diagnostics before relying on these recommendations. Details: {reason}"
-    }
   }
 }
