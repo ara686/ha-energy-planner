@@ -297,11 +297,14 @@ def test_invalid_configured_limit_unavailable_then_recovers(hass, config_entry):
     )
 
 
-async def test_advisory_repairs_issue_is_removed_on_unload(hass, config_entry):
+async def test_advisory_warnings_stay_in_diagnostics_after_upgrade(hass, config_entry):
     from homeassistant.helpers import issue_registry as ir
     from homeassistant.setup import async_setup_component
 
     from custom_components.energy_planner.const import DOMAIN
+    from custom_components.energy_planner.diagnostics import (
+        async_get_config_entry_diagnostics,
+    )
 
     set_source_states(hass)
     config_entry.add_to_hass(hass)
@@ -309,9 +312,21 @@ async def test_advisory_repairs_issue_is_removed_on_unload(hass, config_entry):
         config_entry,
         options={**config_entry.options, "joint_planning_mode": "advisory"},
     )
+    issue_id = f"joint_plan_{config_entry.entry_id}"
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        issue_id,
+        is_fixable=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key="joint_plan_incomplete",
+    )
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is not None
     assert await async_setup_component(hass, DOMAIN, {})
     await hass.async_block_till_done()
-    issue_id = f"joint_plan_{config_entry.entry_id}"
-    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is not None
-    assert await hass.config_entries.async_unload(config_entry.entry_id)
     assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
+
+    await hass.services.async_call(DOMAIN, "recalculate", {}, blocking=True)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
+    diagnostics = await async_get_config_entry_diagnostics(hass, config_entry)
+    assert "phase_load_distribution_unverified" in diagnostics["joint_plan"]["warnings"]

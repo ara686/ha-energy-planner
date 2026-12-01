@@ -262,25 +262,6 @@ class EnergyPlannerCoordinator(DataUpdateCoordinator[PlannerResult]):
                 history_source=planner_history.source,
             )
         )
-        from homeassistant.helpers import issue_registry as ir
-
-        issue_id = f"joint_plan_{self.entry.entry_id}"
-        joint_warnings = result.debug.get("joint_plan", {}).get("warnings", [])
-        if (
-            self.entry.options.get("joint_planning_mode") == "advisory"
-            and joint_warnings
-        ):
-            ir.async_create_issue(
-                self.hass,
-                DOMAIN,
-                issue_id,
-                is_fixable=False,
-                severity=ir.IssueSeverity.WARNING,
-                translation_key="joint_plan_incomplete",
-                translation_placeholders={"reason": ", ".join(joint_warnings[:3])},
-            )
-        else:
-            ir.async_delete_issue(self.hass, DOMAIN, issue_id)
         await self._async_save_history_if_changed()
         if result.warnings:
             _LOGGER.warning(

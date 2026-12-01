@@ -15,6 +15,7 @@ from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT
 from homeassistant.core import callback
 from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import (
     async_track_point_in_utc_time,
     async_track_state_change_event,
@@ -87,6 +88,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Energy Planner from a config entry."""
     from .coordinator import EnergyPlannerCoordinator
 
+    # Clear the advisory repair created by earlier versions.
+    ir.async_delete_issue(hass, DOMAIN, f"joint_plan_{entry.entry_id}")
     coordinator = EnergyPlannerCoordinator(hass, entry)
     await coordinator.async_load_history()
     await coordinator.async_config_entry_first_refresh()
@@ -104,9 +107,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry."""
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
-        from homeassistant.helpers import issue_registry as ir
-
-        ir.async_delete_issue(hass, DOMAIN, f"joint_plan_{entry.entry_id}")
         entry.runtime_data = None
     return unload_ok
 

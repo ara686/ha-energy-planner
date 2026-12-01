@@ -517,11 +517,5 @@
       "name": "Export ladění",
       "description": "Exportuje poslední ladicí data plánovače."
     }
-  },
-  "issues": {
-    "joint_plan_incomplete": {
-      "title": "Společný plán má neověřené vstupy",
-      "description": "Před využitím doporučení zkontrolujte nastavené limity a staženou diagnostiku plánovače. Podrobnosti: {reason}"
-    }
   }
 }
