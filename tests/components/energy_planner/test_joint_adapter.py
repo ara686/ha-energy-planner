@@ -197,7 +197,7 @@ async def test_joint_advisory_keeps_base_and_managed_soc_curves_distinct(hass):
         assert state.attributes["unit_of_measurement"] == "kWh"
 
 
-async def test_advisory_tomorrow_surplus_requires_complete_solcast_day(hass, freezer):
+async def test_advisory_tomorrow_surplus_uses_available_solcast_data(hass, freezer):
     now = datetime(2026, 9, 14, tzinfo=UTC)
     freezer.move_to(now)
     await hass.config.async_set_time_zone("UTC")
@@ -212,33 +212,45 @@ async def test_advisory_tomorrow_surplus_requires_complete_solcast_day(hass, fre
     complete = hass.states.get(entity_id)
     assert complete.attributes["solar_coverage_percent"] == 100
     expected_kwh = float(complete.state)
-    assert expected_kwh > 0
+    assert expected_kwh == pytest.approx(5.66, abs=0.005)
 
     source = hass.states.get("sensor.solcast_today")
     forecast = source.attributes["detailedForecast"]
 
-    async def recalculate_without_hour(hour: int):
+    async def recalculate_with_forecast(periods):
         hass.states.async_set(
             source.entity_id,
             source.state,
-            {
-                **source.attributes,
-                "detailedForecast": forecast[:hour] + forecast[hour + 1 :],
-            },
+            {**source.attributes, "detailedForecast": periods},
         )
         await entry.runtime_data.async_refresh()
         return hass.states.get(entity_id)
 
     # Tomorrow at 08:00 is a productive hour.
-    incomplete = await recalculate_without_hour(32)
-    assert (
-        entry.runtime_data.data.plan["unused_surplus_tomorrow_solar_coverage_percent"]
-        == 96
+    partial = await recalculate_with_forecast(forecast[:32] + forecast[33:])
+    assert partial.state != STATE_UNAVAILABLE
+    assert partial.attributes["solar_coverage_percent"] == 96
+    assert float(partial.state) == pytest.approx(2.64, abs=0.005)
+
+    missing = await recalculate_with_forecast(forecast[:24])
+    assert missing.state == STATE_UNAVAILABLE
+
+    # Even one covered minute of zero production is a valid forecast.
+    zero = await recalculate_with_forecast(
+        [*forecast[:24], {**forecast[24], "period_minutes": 1}]
     )
-    assert incomplete.state == STATE_UNAVAILABLE
+    assert float(zero.state) == 0
+    assert zero.attributes["unit_of_measurement"] == "kWh"
+
+    # A fully covered day can also have production but no surplus.
+    low_solar = await recalculate_with_forecast(
+        [{**p, "pv_estimate": min(p["pv_estimate"], 0.1)} for p in forecast]
+    )
+    assert low_solar.attributes["solar_coverage_percent"] == 100
+    assert float(low_solar.state) == 0
 
     # Restore tomorrow and leave a gap today, when PV production was zero.
-    recovered = await recalculate_without_hour(8)
+    recovered = await recalculate_with_forecast(forecast[:8] + forecast[9:])
     assert recovered.attributes["solar_coverage_percent"] == 100
     assert float(recovered.state) == pytest.approx(expected_kwh)
 
@@ -248,10 +260,7 @@ def test_advisory_unused_surplus_stays_before_allocation_for_each_day(
     remaining_surplus,
 ):
     now = datetime(2026, 11, 4, tzinfo=UTC)
-    # A complete base forecast can have zero surplus before the advisory override.
-    result = PlannerResult(
-        state="ok", updated=now, plan={"unused_surplus_tomorrow_kwh": 0.0}
-    )
+    result = PlannerResult(state="ok", updated=now)
 
     def ledger(surplus):
         return JointResult(
@@ -274,7 +283,13 @@ def test_advisory_unused_surplus_stays_before_allocation_for_each_day(
         )
 
     _publish_managed_results(
-        result, ledger(remaining_surplus), ledger(5.74), [], [], now
+        result,
+        ledger(remaining_surplus),
+        ledger(5.74),
+        [],
+        [],
+        now,
+        tomorrow_has_solar_data=True,
     )
 
     assert result.plan["unused_surplus_kwh"] == 5.74
