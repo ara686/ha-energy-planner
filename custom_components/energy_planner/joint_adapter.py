@@ -450,14 +450,14 @@ def _publish_managed_results(
         result.plan[f"managed_recommended_{suffix}_kwh"] = (
             allocation["recommended_kwh"] if allocation else None
         )
-        result.plan[f"unused_surplus_{suffix}_kwh"] = (
-            allocation["available_surplus_kwh"] if allocation else None
-        )
+        available_surplus = allocation["available_surplus_kwh"] if allocation else None
         if suffix == "today":
-            result.plan["unused_surplus_kwh"] = (
-                allocation["available_surplus_kwh"] if allocation else None
-            )
+            result.plan["unused_surplus_today_kwh"] = available_surplus
+            result.plan["unused_surplus_kwh"] = available_surplus
         else:
+            # The base planner withholds this value until the local day is covered.
+            if result.plan.get("unused_surplus_tomorrow_kwh") is not None:
+                result.plan["unused_surplus_tomorrow_kwh"] = available_surplus
             result.plan["managed_expected_demand_tomorrow_kwh"] = (
                 allocation["expected_demand_kwh"] if allocation else None
             )
