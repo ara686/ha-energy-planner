@@ -2,6 +2,7 @@
   "domain": "energy_planner",
   "name": "Energy Planner",
   "after_dependencies": ["recorder"],
+  "categories": ["energy.solar_batteries"],
   "codeowners": ["@ara686"],
   "config_flow": true,
   "documentation": "https://github.com/ara686/ha-energy-planner",
