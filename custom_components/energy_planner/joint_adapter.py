@@ -269,6 +269,7 @@ def add_joint_plan(
     result.plan["soc_forecast_24h"] = at_24
     result.plan["soc_forecast_planned_24h"] = at_24
     result.forecast["points"] = managed_points
+    tomorrow = now.date() + timedelta(days=1)
     _publish_managed_results(
         result,
         joint,
@@ -276,6 +277,10 @@ def add_joint_plan(
         managed_load_configs(entry),
         allocations,
         now,
+        tomorrow_has_solar_data=any(
+            slot.solar_coverage > 0 and slot.start.date() == tomorrow
+            for slot in planner_input.slots
+        ),
     )
 
 
@@ -296,7 +301,14 @@ def _public_joint_points(joint, data: PlannerInput) -> list[dict[str, Any]]:
 
 
 def _publish_managed_results(
-    result, joint, joint_baseline, configured_loads, allocations, now
+    result,
+    joint,
+    joint_baseline,
+    configured_loads,
+    allocations,
+    now,
+    *,
+    tomorrow_has_solar_data: bool,
 ):
     """Expose only allocations from the final ledger in advisory mode."""
     days = sorted({datetime.fromisoformat(p["start"]).date() for p in joint.points})
@@ -450,14 +462,14 @@ def _publish_managed_results(
         result.plan[f"managed_recommended_{suffix}_kwh"] = (
             allocation["recommended_kwh"] if allocation else None
         )
-        result.plan[f"unused_surplus_{suffix}_kwh"] = (
-            allocation["available_surplus_kwh"] if allocation else None
-        )
+        available_surplus = allocation["available_surplus_kwh"] if allocation else None
         if suffix == "today":
-            result.plan["unused_surplus_kwh"] = (
-                allocation["available_surplus_kwh"] if allocation else None
-            )
+            result.plan["unused_surplus_today_kwh"] = available_surplus
+            result.plan["unused_surplus_kwh"] = available_surplus
         else:
+            result.plan["unused_surplus_tomorrow_kwh"] = (
+                available_surplus if tomorrow_has_solar_data else None
+            )
             result.plan["managed_expected_demand_tomorrow_kwh"] = (
                 allocation["expected_demand_kwh"] if allocation else None
             )

@@ -921,6 +921,12 @@ class EnergyPlannerSensor(CoordinatorEntity[EnergyPlannerCoordinator], SensorEnt
             return False
         if self.entity_description.always_available:
             return True
+        if (
+            self.entity_description.key == "unused_surplus_tomorrow_kwh"
+            and result.plan.get("joint_planning_mode") == "advisory"
+            and result.plan.get("unused_surplus_tomorrow_kwh") is None
+        ):
+            return False
         if self.entity_description.key == "managed_recommended_today_kwh":
             return isinstance(result.plan.get(self.entity_description.key), int | float)
         return result.state in {"ok", "warning"}

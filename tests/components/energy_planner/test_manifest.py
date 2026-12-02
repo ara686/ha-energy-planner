@@ -12,6 +12,7 @@ REPOSITORY_ROOT = Path(__file__).parents[3]
 def test_manifest_declares_calculated_hub_integration() -> None:
     manifest = json.loads(MANIFEST_PATH.read_text())
 
+    assert "energy.solar_batteries" in manifest["categories"]
     assert manifest["integration_type"] == "hub"
     assert manifest["iot_class"] == "calculated"
 

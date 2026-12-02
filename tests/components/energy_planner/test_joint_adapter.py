@@ -1,6 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
@@ -67,8 +68,7 @@ def test_joint_advisory_switches_forecasts_together(hass, config_entry):
     )
 
 
-async def test_joint_advisory_keeps_base_and_managed_soc_curves_distinct(hass):
-    now = datetime(2026, 9, 14, tzinfo=UTC)
+def _advisory_pool_entry(hass, now: datetime) -> MockConfigEntry:
     set_source_states(hass)
     hass.states.async_set(
         "input_number.pool_requested_energy",
@@ -92,7 +92,7 @@ async def test_joint_advisory_keeps_base_and_managed_soc_curves_distinct(hass):
             "generated_at_monotonic": hass.loop.time(),
         },
     )
-    entry = MockConfigEntry(
+    return MockConfigEntry(
         domain=DOMAIN,
         title="Energy Planner",
         data={
@@ -124,6 +124,10 @@ async def test_joint_advisory_keeps_base_and_managed_soc_curves_distinct(hass):
         ),
     )
 
+
+async def test_joint_advisory_keeps_base_and_managed_soc_curves_distinct(hass):
+    now = datetime(2026, 9, 14, tzinfo=UTC)
+    entry = _advisory_pool_entry(hass, now)
     result = build_planner_result(hass, entry, now=now)
 
     base = result.plan["soc_forecast_planned"]["points"]
@@ -193,6 +197,64 @@ async def test_joint_advisory_keeps_base_and_managed_soc_curves_distinct(hass):
         assert state.attributes["unit_of_measurement"] == "kWh"
 
 
+async def test_advisory_tomorrow_surplus_uses_available_solcast_data(hass, freezer):
+    now = datetime(2026, 9, 14, tzinfo=UTC)
+    freezer.move_to(now)
+    await hass.config.async_set_time_zone("UTC")
+    entry = _advisory_pool_entry(hass, now)
+    entry.add_to_hass(hass)
+    assert await async_setup_component(hass, DOMAIN, {})
+    await hass.async_block_till_done()
+
+    entity_id = er.async_get(hass).async_get_entity_id(
+        "sensor", DOMAIN, f"{entry.entry_id}_unused_surplus_tomorrow_kwh"
+    )
+    complete = hass.states.get(entity_id)
+    assert complete.attributes["solar_coverage_percent"] == 100
+    expected_kwh = float(complete.state)
+    assert expected_kwh == pytest.approx(5.66, abs=0.005)
+
+    source = hass.states.get("sensor.solcast_today")
+    forecast = source.attributes["detailedForecast"]
+
+    async def recalculate_with_forecast(periods):
+        hass.states.async_set(
+            source.entity_id,
+            source.state,
+            {**source.attributes, "detailedForecast": periods},
+        )
+        await entry.runtime_data.async_refresh()
+        return hass.states.get(entity_id)
+
+    # Tomorrow at 08:00 is a productive hour.
+    partial = await recalculate_with_forecast(forecast[:32] + forecast[33:])
+    assert partial.state != STATE_UNAVAILABLE
+    assert partial.attributes["solar_coverage_percent"] == 96
+    assert float(partial.state) == pytest.approx(2.64, abs=0.005)
+
+    missing = await recalculate_with_forecast(forecast[:24])
+    assert missing.state == STATE_UNAVAILABLE
+
+    # Even one covered minute of zero production is a valid forecast.
+    zero = await recalculate_with_forecast(
+        [*forecast[:24], {**forecast[24], "period_minutes": 1}]
+    )
+    assert float(zero.state) == 0
+    assert zero.attributes["unit_of_measurement"] == "kWh"
+
+    # A fully covered day can also have production but no surplus.
+    low_solar = await recalculate_with_forecast(
+        [{**p, "pv_estimate": min(p["pv_estimate"], 0.1)} for p in forecast]
+    )
+    assert low_solar.attributes["solar_coverage_percent"] == 100
+    assert float(low_solar.state) == 0
+
+    # Restore tomorrow and leave a gap today, when PV production was zero.
+    recovered = await recalculate_with_forecast(forecast[:8] + forecast[9:])
+    assert recovered.attributes["solar_coverage_percent"] == 100
+    assert float(recovered.state) == pytest.approx(expected_kwh)
+
+
 @pytest.mark.parametrize("remaining_surplus", [0.0, 0.18, 5.74])
 def test_advisory_unused_surplus_stays_before_allocation_for_each_day(
     remaining_surplus,
@@ -221,7 +283,13 @@ def test_advisory_unused_surplus_stays_before_allocation_for_each_day(
         )
 
     _publish_managed_results(
-        result, ledger(remaining_surplus), ledger(5.74), [], [], now
+        result,
+        ledger(remaining_surplus),
+        ledger(5.74),
+        [],
+        [],
+        now,
+        tomorrow_has_solar_data=True,
     )
 
     assert result.plan["unused_surplus_kwh"] == 5.74
